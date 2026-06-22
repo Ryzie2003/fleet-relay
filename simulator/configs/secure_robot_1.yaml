@@ -1,0 +1,6 @@
+serial_number: secure_robot_1
+zone: secure
+capabilities: [transport, accept_handoff, secure_delivery]
+initial_position: {x: 670, y: 180}
+speed: 55
+

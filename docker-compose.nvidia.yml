@@ -1,0 +1,9 @@
+services:
+  orchestrator:
+    environment:
+      FLEETRELAY_INTEGRATION_MODE: mission_dispatch
+      FLEETRELAY_MISSION_DISPATCH_URL: http://host.docker.internal:5000
+      FLEETRELAY_MISSION_CONTROL_URL: http://host.docker.internal:5001
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+

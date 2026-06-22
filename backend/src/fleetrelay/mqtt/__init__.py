@@ -1,0 +1,2 @@
+"""MQTT protocol boundary."""
+

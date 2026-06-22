@@ -1,0 +1,23 @@
+[project]
+name = "fleetrelay-simulator"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "paho-mqtt==2.1.0",
+  "pydantic==2.10.6",
+  "pyyaml==6.0.2",
+]
+
+[project.scripts]
+fleetrelay-simulator = "fleetrelay_simulator.main:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fleetrelay_simulator"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+

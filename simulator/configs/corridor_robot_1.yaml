@@ -1,0 +1,6 @@
+serial_number: corridor_robot_1
+zone: corridor
+capabilities: [transport, accept_handoff, offer_handoff]
+initial_position: {x: 330, y: 180}
+speed: 55
+

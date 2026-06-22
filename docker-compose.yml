@@ -1,0 +1,97 @@
+name: fleetrelay
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: fleetrelay
+      POSTGRES_USER: fleetrelay
+      POSTGRES_PASSWORD: fleetrelay
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fleetrelay"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - fleetrelay-db:/var/lib/postgresql/data
+
+  mosquitto:
+    image: eclipse-mosquitto:2.0.22
+    command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+    volumes:
+      - ./mosquitto.conf:/mosquitto-no-auth.conf:ro
+    ports:
+      - "1883:1883"
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h localhost -t '$$SYS/broker/version' -C 1 -W 2"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  orchestrator:
+    build: ./backend
+    environment:
+      FLEETRELAY_DATABASE_URL: postgresql+psycopg://fleetrelay:fleetrelay@postgres:5432/fleetrelay
+      FLEETRELAY_MQTT_HOST: mosquitto
+      FLEETRELAY_MQTT_PORT: 1883
+      FLEETRELAY_CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  storage-robot:
+    build: ./simulator
+    command: ["--config", "configs/storage_robot_1.yaml"]
+    environment: &simulator-environment
+      MQTT_HOST: mosquitto
+      MQTT_PORT: 1883
+    depends_on:
+      orchestrator:
+        condition: service_healthy
+
+  corridor-robot-1:
+    build: ./simulator
+    command: ["--config", "configs/corridor_robot_1.yaml"]
+    environment: *simulator-environment
+    depends_on:
+      orchestrator:
+        condition: service_healthy
+
+  corridor-robot-2:
+    build: ./simulator
+    command: ["--config", "configs/corridor_robot_2.yaml"]
+    environment: *simulator-environment
+    depends_on:
+      orchestrator:
+        condition: service_healthy
+
+  secure-robot:
+    build: ./simulator
+    command: ["--config", "configs/secure_robot_1.yaml"]
+    environment: *simulator-environment
+    depends_on:
+      orchestrator:
+        condition: service_healthy
+
+  dashboard:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:8000
+    depends_on:
+      orchestrator:
+        condition: service_healthy
+    ports:
+      - "8080:80"
+
+volumes:
+  fleetrelay-db:
+

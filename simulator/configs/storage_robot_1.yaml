@@ -1,0 +1,6 @@
+serial_number: storage_robot_1
+zone: storage
+capabilities: [transport, pickup, offer_handoff]
+initial_position: {x: 80, y: 180}
+speed: 55
+
