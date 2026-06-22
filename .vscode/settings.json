@@ -1,0 +1,15 @@
+{
+    "ROS2.distro": "lyrical",
+    "python.autoComplete.extraPaths": [
+        "/home/ryan/ros2_ws/build/my_robot_controller2",
+        "/home/ryan/ros2_ws/install/my_robot_controller2/lib/python3.14/site-packages",
+        "/opt/ros/lyrical/opt/gz_math_vendor/lib/python",
+        "/opt/ros/lyrical/lib/python3.14/site-packages"
+    ],
+    "python.analysis.extraPaths": [
+        "/home/ryan/ros2_ws/build/my_robot_controller2",
+        "/home/ryan/ros2_ws/install/my_robot_controller2/lib/python3.14/site-packages",
+        "/opt/ros/lyrical/opt/gz_math_vendor/lib/python",
+        "/opt/ros/lyrical/lib/python3.14/site-packages"
+    ]
+}

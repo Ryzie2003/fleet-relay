@@ -139,12 +139,4 @@ release being used.
 - Authentication, traffic conflict avoidance, charger scheduling, and production
   observability are outside the demonstration scope.
 
-## Résumé bullets
-
-- Built a capability-aware cloud orchestration service that decomposes cross-zone
-  deliveries into coordinated robot missions using MQTT and VDA5050-inspired messages.
-- Designed an idempotent two-party handoff protocol and append-only custody ledger,
-  allowing failed robot work to be reassigned without replaying completed segments.
-- Developed a CPU-only multi-robot simulator and real-time React dashboard for mission,
-  battery, custody, and recovery visualization.
 
