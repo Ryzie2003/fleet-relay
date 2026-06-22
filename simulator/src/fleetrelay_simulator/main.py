@@ -87,10 +87,12 @@ class RobotSimulator:
                 self.client.publish(
                     self.topic("connection"), self.connection_payload("OFFLINE"), qos=1, retain=True
                 )
-                self.client.disconnect()
                 self.connected = False
             elif action == "reconnect" and not self.connected:
-                self.connect()
+                self.connected = True
+                self.client.publish(
+                    self.topic("connection"), self.connection_payload("ONLINE"), qos=1, retain=True
+                )
             elif action == "action_failure":
                 self.fail_next_action = True
             elif action == "low_battery":
@@ -199,4 +201,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

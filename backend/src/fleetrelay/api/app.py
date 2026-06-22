@@ -7,7 +7,7 @@ from typing import Any, cast
 
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import delete, select
+from sqlalchemy import delete, inspect as sqlalchemy_inspect, select
 from sqlalchemy.orm import Session
 
 from fleetrelay.config import settings
@@ -64,7 +64,10 @@ hub = EventHub()
 
 
 def serialize(model: Any) -> dict[str, Any]:
-    return {column.name: getattr(model, column.name) for column in model.__table__.columns}
+    return {
+        attribute.key: getattr(model, attribute.key)
+        for attribute in sqlalchemy_inspect(model).mapper.column_attrs
+    }
 
 
 def seed(db: Session) -> None:
@@ -129,6 +132,11 @@ def process_action(db: Session, mission: Mission, action: dict[str, Any]) -> Non
     if not delivery or not package:
         return
     if action_type == "pickup":
+        idempotency_key = f"{mission.id}:pickup"
+        if db.scalar(
+            select(CustodyEvent).where(CustodyEvent.idempotency_key == idempotency_key)
+        ):
+            return
         package.current_custodian_robot_id = mission.robot_id
         package.status = "IN_TRANSIT"
         db.add(
@@ -138,7 +146,7 @@ def process_action(db: Session, mission: Mission, action: dict[str, Any]) -> Non
                 previous_custodian=None,
                 new_custodian=mission.robot_id,
                 event_type="PICKED_UP",
-                idempotency_key=f"{mission.id}:pickup",
+                idempotency_key=idempotency_key,
             )
         )
     elif action_type in {"offerHandoff", "acceptHandoff"}:
@@ -149,17 +157,20 @@ def process_action(db: Session, mission: Mission, action: dict[str, Any]) -> Non
             select(Handoff).where(
                 Handoff.delivery_id == delivery.id,
                 Handoff.station_id == station,
-                Handoff.state.not_in(["FAILED", "EXPIRED", "CANCELLED"]),
+                Handoff.state.not_in(["COMMITTED", "FAILED", "EXPIRED", "CANCELLED"]),
             )
         )
         if handoff:
             transition_handoff(db, handoff, "offer" if action_type == "offerHandoff" else "accept")
     elif action_type == "secureDelivery":
+        idempotency_key = f"{mission.id}:delivered"
+        if db.scalar(
+            select(CustodyEvent).where(CustodyEvent.idempotency_key == idempotency_key)
+        ):
+            return
         package.current_waypoint = delivery.destination_waypoint
         package.current_custodian_robot_id = None
         package.status = "DELIVERED"
-        delivery.status = "COMPLETED"
-        delivery.completed_at = now()
         db.add(
             CustodyEvent(
                 package_id=package.id,
@@ -167,41 +178,49 @@ def process_action(db: Session, mission: Mission, action: dict[str, Any]) -> Non
                 previous_custodian=mission.robot_id,
                 new_custodian=None,
                 event_type="DELIVERED",
-                idempotency_key=f"{mission.id}:delivered",
+                idempotency_key=idempotency_key,
             )
         )
 
 
 def on_mqtt_message(topic: str, payload: dict[str, Any]) -> None:
     serial = topic.split("/")[-2]
-    with SessionLocal() as db:
-        robot = db.scalar(select(Robot).where(Robot.serial_number == serial))
-        if not robot:
-            return
-        if topic.endswith("/connection"):
-            robot.connection_state = payload.get("connectionState", "OFFLINE")
-            robot.last_seen_at = now()
-            emit(db, "ROBOT_CONNECTION", "robot", robot.id, state=robot.connection_state)
-            if robot.connection_state == "OFFLINE":
-                recover_robot(db, robot)
-        else:
-            robot.connection_state = "ONLINE"
-            robot.last_seen_at = now()
-            if payload.get("agvPosition"):
-                robot.position = {
-                    "x": payload["agvPosition"]["x"],
-                    "y": payload["agvPosition"]["y"],
-                }
-            robot.battery = payload.get("batteryState", {}).get("batteryCharge", robot.battery)
-            for action in payload.get("actionStates", []):
-                if robot.active_mission_id:
-                    mission = db.get(Mission, robot.active_mission_id)
-                    if mission:
-                        process_action(db, mission, action)
-            if payload.get("orderState") in {"FINISHED", "FAILED"} and robot.active_mission_id:
-                finish_mission(db, robot, payload["orderState"])
-        db.commit()
-    hub.from_thread({"type": "MQTT_UPDATE", "robot_id": robot.id})
+    try:
+        with SessionLocal() as db:
+            robot = db.scalar(select(Robot).where(Robot.serial_number == serial))
+            if not robot:
+                return
+            if topic.endswith("/connection"):
+                robot.connection_state = payload.get("connectionState", "OFFLINE")
+                robot.last_seen_at = now()
+                if robot.connection_state == "ONLINE" and not robot.active_mission_id:
+                    robot.operating_state = "IDLE"
+                emit(db, "ROBOT_CONNECTION", "robot", robot.id, state=robot.connection_state)
+                if robot.connection_state == "OFFLINE":
+                    recover_robot(db, robot)
+            else:
+                robot.connection_state = "ONLINE"
+                robot.last_seen_at = now()
+                if payload.get("agvPosition"):
+                    robot.position = {
+                        "x": payload["agvPosition"]["x"],
+                        "y": payload["agvPosition"]["y"],
+                    }
+                robot.battery = payload.get("batteryState", {}).get(
+                    "batteryCharge", robot.battery
+                )
+                for action in payload.get("actionStates", []):
+                    if robot.active_mission_id:
+                        mission = db.get(Mission, robot.active_mission_id)
+                        if mission:
+                            process_action(db, mission, action)
+                if payload.get("orderState") in {"FINISHED", "FAILED"} and robot.active_mission_id:
+                    finish_mission(db, robot, payload["orderState"])
+            db.commit()
+            robot_id = robot.id
+        hub.from_thread({"type": "MQTT_UPDATE", "robot_id": robot_id})
+    except Exception:
+        log.exception("Failed to process MQTT message on %s", topic)
 
 
 def finish_mission(db: Session, robot: Robot, result: str) -> None:
@@ -228,6 +247,11 @@ def finish_mission(db: Session, robot: Robot, result: str) -> None:
         if next_segment:
             db.flush()
             launch_segment(db, next_segment)
+        else:
+            delivery = db.get(Delivery, segment.delivery_id)
+            if delivery:
+                delivery.status = "COMPLETED"
+                delivery.completed_at = now()
 
 
 def recover_robot(db: Session, robot: Robot) -> None:
@@ -352,9 +376,6 @@ def disconnect(robot_id: str, db: Session = Depends(get_db)) -> dict[str, str]:
         raise HTTPException(404, "robot not found")
     topic = f"fleetrelay/v2/fleetrelay/{robot.serial_number}/instantActions"
     gateway.client.publish(topic, '{"action":"disconnect"}', qos=1)
-    robot.connection_state = "OFFLINE"
-    recover_robot(db, robot)
-    db.commit()
     return {"status": "disconnect requested"}
 
 
