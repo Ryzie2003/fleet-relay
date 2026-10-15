@@ -5,7 +5,7 @@ requires-python = ">=3.11"
 dependencies = [
   "paho-mqtt==2.1.0",
   "pydantic==2.10.6",
-  "pyyaml==6.0.2",
+  "pyyaml==6.0.3",
 ]
 
 [project.scripts]
