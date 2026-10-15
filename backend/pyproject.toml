@@ -9,7 +9,7 @@ dependencies = [
   "sqlalchemy==2.0.38",
   "alembic==1.14.1",
   "psycopg[binary]==3.2.4",
-  "pydantic-settings==2.7.1",
+  "pydantic-settings==2.14.2",
   "paho-mqtt==2.1.0",
   "httpx==0.28.1",
 ]
